@@ -37,7 +37,7 @@ cat > "$OUTPUT" <<'HEADER'
 # AKA-00 Server (RK3576)
 set -e
 
-APP_DIR="${AKA_HOME:-/home/cat/aka00}"
+APP_DIR="${AKA_HOME:-/home/cat/AKA-00}"
 
 extract_payload() {
     echo "Installing AKA-00 to $APP_DIR ..."
@@ -218,7 +218,7 @@ echo "  上传 aka-00-server 到更新服务器，设备网页点击\"检查更�
 echo ""
 echo "Update (push):"
 echo "  scp $OUTPUT root@<robot>:/usr/local/bin/"
-echo "  ssh cat@<robot> 'rm -rf /home/cat/aka00 && aka-00-server'"
+echo "  ssh cat@<robot> 'rm -rf /home/cat/AKA-00 && aka-00-server'"
 echo ""
 echo "Update (OTA pull):"
 echo "  连接 AP 热点后访问 http://192.168.4.1/ota → 在线更新"

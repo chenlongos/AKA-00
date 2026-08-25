@@ -3,7 +3,7 @@
 # 由 systemd aka-00.service 调用，或直接执行
 # UART 初始化已在 RK3576 内核/设备树中完成，无需额外操作
 
-APP_DIR="${AKA_HOME:-/home/cat/aka00}"
+APP_DIR="${AKA_HOME:-/home/cat/AKA-00}"
 LOCK_FILE="/tmp/aka-ota-lock"
 cd "$APP_DIR"
 

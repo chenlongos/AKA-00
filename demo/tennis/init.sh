@@ -13,7 +13,7 @@ ROBOT_CONTROLLER="/home/cat/robot-controller"
 VENV_ACTIVATE="/home/cat/venv_rk3576/bin/activate"
 
 # 路径无关：从 init.sh 自身位置反推仓库B根目录（demo/tennis/init.sh -> ../../），
-# 与部署目录名无关（AKA_HOME 默认 /home/cat/aka00）。
+# 与部署目录名无关（AKA_HOME 默认 /home/cat/AKA-00）。
 INIT_DIR="$(cd -- "$(dirname -- "$0")" && pwd)"
 AKA_HOME="$(cd "$INIT_DIR/../.." && pwd)"
 

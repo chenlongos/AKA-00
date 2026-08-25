@@ -6,11 +6,11 @@ Wants=NetworkManager.service
 [Service]
 Type=simple
 User=cat
-Environment=AKA_HOME=/home/cat/aka00
+Environment=AKA_HOME=/home/cat/AKA-00
 Environment=PYTHONUNBUFFERED=1
-WorkingDirectory=/home/cat/aka00
-ExecStartPre=/bin/bash /home/cat/aka00/init_ap_web.sh --silent
-ExecStart=/bin/bash /home/cat/aka00/init.sh
+WorkingDirectory=/home/cat/AKA-00
+ExecStartPre=/bin/bash /home/cat/AKA-00/init_ap_web.sh --silent
+ExecStart=/bin/bash /home/cat/AKA-00/init.sh
 Restart=on-failure
 RestartSec=5
 StandardOutput=journal
