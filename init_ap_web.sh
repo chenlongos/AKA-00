@@ -3,8 +3,10 @@
 # AKA-00 AP 热点 + Web 服务初始化 (RK3576 / Debian 12)
 #
 # 用法:
-#   ./init_ap_web.sh             # 自动模式: wlan1 存在时 wlan0=AP + wlan1=STA,
-#                                #            wlan1 不存在时仅 wlan0=AP
+#   ./init_ap_web.sh             # 自动模式:
+#                                #   wlan0 和 wlan1 都存在 → wlan0=AP + wlan1=STA
+#                                #   仅 wlan0 存在          → 仅 wlan0=AP
+#                                #   wlan0 不存在           → 什么都不做
 #   ./init_ap_web.sh --ap        # 仅 wlan0 开启 AP
 #   ./init_ap_web.sh --sta       # 仅 wlan0 开启 STA
 #   ./init_ap_web.sh --silent    # 静默模式（供 systemd ExecStartPre 调用）
@@ -22,7 +24,7 @@ set -e
 
 usage() {
     echo "用法: $0 [--ap | --sta] [--silent]"
-    echo "  (无参数)   自动模式: wlan1 存在时 wlan0=AP + wlan1=STA, 否则仅 wlan0=AP"
+    echo "  (无参数)   自动模式: wlan0+wlan1 存在→wlan0=AP+wlan1=STA; 仅 wlan0 存在→wlan0=AP; wlan0 不存在→什么都不做"
     echo "  --ap      仅 wlan0 开启 AP"
     echo "  --sta     仅 wlan0 开启 STA"
     echo "  --silent  静默模式（抑制日志输出）"
@@ -83,17 +85,26 @@ elif $STA_FLAG; then
     # 显式 --sta: 仅 wlan0 开启 STA
     RUN_STA=true
     STA_TARGET="$AP_IFACE"
-elif [ -d "/sys/class/net/${STA_IFACE}" ]; then
-    # 自动模式: wlan1 存在 → wlan0=AP + wlan1=STA
+elif [ -d "/sys/class/net/${AP_IFACE}" ] && [ -d "/sys/class/net/${STA_IFACE}" ]; then
+    # 自动模式: wlan0 和 wlan1 都存在 → wlan0=AP + wlan1=STA
     RUN_AP=true
     RUN_STA=true
     STA_TARGET="$STA_IFACE"
-else
-    # 自动模式: wlan1 不存在 → 仅 wlan0=AP
+elif [ -d "/sys/class/net/${AP_IFACE}" ]; then
+    # 自动模式: 仅 wlan0 存在 → wlan0=AP
     RUN_AP=true
+else
+    # 自动模式: wlan0 不存在 → 什么都不做
+    :
 fi
 
 log "角色分配: AP=${RUN_AP} STA=${RUN_STA}${STA_TARGET:+(接口: ${STA_TARGET})}"
+
+# 自动模式下未检测到 wlan0，直接退出
+if ! $RUN_AP && ! $RUN_STA; then
+    log "未检测到 ${AP_IFACE}，跳过启动"
+    exit 0
+fi
 
 # ── 检测是否需要 sudo ─────────────────────────────────────────────────────────
 SUDO=""
