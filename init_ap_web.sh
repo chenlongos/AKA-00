@@ -208,10 +208,20 @@ start_sta() {
 
 # ── 1. 清理已有进程 ──────────────────────────────────────────────────────────
 log "清理已有的 hostapd / dnsmasq / wpa_supplicant 进程..."
+# 让 NetworkManager 不再管理要接管的接口，避免 NM 在 killall 后
+# 立即重新拉起 wpa_supplicant 并重建 ctrl_iface socket
+if command -v nmcli >/dev/null 2>&1; then
+    for _iface in "$AP_IFACE" "$STA_IFACE"; do
+        [ -d "/sys/class/net/$_iface" ] && $SUDO nmcli device set "$_iface" managed no 2>/dev/null || true
+    done
+fi
 $SUDO killall wpa_supplicant 2>/dev/null || true
 $SUDO killall hostapd 2>/dev/null || true
 $SUDO killall dnsmasq 2>/dev/null || true
 sleep 1
+# 清理 wpa_supplicant 被强杀后残留的 ctrl_iface socket 文件
+# （否则下次启动会报 "ctrl_iface exists and seems to be in use" 并退出）
+$SUDO rm -f /var/run/wpa_supplicant/wlan* 2>/dev/null || true
 
 # ── 2. 按角色启动服务 ────────────────────────────────────────────────────────
 if $RUN_AP; then

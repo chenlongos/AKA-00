@@ -66,7 +66,23 @@ fi
 sudo mkdir -p /var/run/wpa_supplicant
 sudo chown root:netdev /var/run/wpa_supplicant 2>/dev/null || true
 sudo chmod 775 /var/run/wpa_supplicant
+# 清理残留的 ctrl_iface socket（被强杀的 wpa_supplicant 不会自动清理，
+# 否则下次启动 wpa_supplicant 会报 "ctrl_iface exists and seems to be in use"）
+sudo rm -f /var/run/wpa_supplicant/wlan* 2>/dev/null || true
 echo "  ✅ /var/run/wpa_supplicant 权限已设置"
+
+# 让 NetworkManager 不再管理 wlan0/wlan1（aka-00 服务用 hostapd/wpa_supplicant 自管）
+# 持久化配置，确保重启后依然生效（运行时由 init_ap_web.sh 再次保证）
+NM_CONF="/etc/NetworkManager/conf.d/10-unmanage-aka-wifi.conf"
+if [ ! -f "$NM_CONF" ] || ! grep -q "interface-name:wlan1" "$NM_CONF" 2>/dev/null; then
+    sudo mkdir -p "$(dirname "$NM_CONF")"
+    echo "[keyfile]" | sudo tee "$NM_CONF" >/dev/null
+    echo "unmanaged-devices=interface-name:wlan0;interface-name:wlan1" | sudo tee -a "$NM_CONF" >/dev/null
+    sudo nmcli general reload 2>/dev/null || sudo systemctl reload NetworkManager 2>/dev/null || true
+    echo "  ✅ NetworkManager 已配置为不管理 wlan0/wlan1"
+else
+    echo "  NetworkManager 已配置为不管理 wlan0/wlan1"
+fi
 
 echo ""
 
