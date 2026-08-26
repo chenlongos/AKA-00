@@ -7,31 +7,31 @@ import Page from "../components/Page";
 import {S} from "../styles";
 import {useViewportScale} from "../hooks/useViewportScale";
 
-const FPS_OPTIONS = [30, 20, 10];
-const FPS_LABELS = ["高清", "均衡", "省流"];
+const RES_OPTIONS = [{w: 1280, h: 720}, {w: 800, h: 600}, {w: 640, h: 480}];
+const RES_LABELS = ["高清", "均衡", "省流"];
 
 const CameraBar = ({
-    scalePx, cameraOn, fpsIndex, frameReady, onStatusChange, onFpsChange, syncKey,
+    scalePx, cameraOn, resIndex, frameReady, onStatusChange, onResChange, syncKey,
 }: {
     scalePx: (px: number) => string;
     cameraOn: boolean;
-    fpsIndex: number;
+    resIndex: number;
     frameReady?: boolean;
     onStatusChange: (on: boolean) => void;
-    onFpsChange: () => void;
+    onResChange: () => void;
     syncKey: number;
 }) => (
     <div style={{display: "flex", alignItems: "center", gap: scalePx(6)}}>
         <CameraToggle key={syncKey} onStatusChange={onStatusChange} frameReady={frameReady} />
         {cameraOn && (
-            <button onClick={onFpsChange} style={{
-                background: fpsIndex > 0 ? "var(--color-success)" : "var(--color-bg-elevated)",
-                border: `1px solid ${fpsIndex > 0 ? "var(--color-success)" : "var(--color-border)"}`,
-                color: fpsIndex > 0 ? "#fff" : "var(--color-text-muted)",
+            <button onClick={onResChange} style={{
+                background: resIndex > 0 ? "var(--color-success)" : "var(--color-bg-elevated)",
+                border: `1px solid ${resIndex > 0 ? "var(--color-success)" : "var(--color-border)"}`,
+                color: resIndex > 0 ? "#fff" : "var(--color-text-muted)",
                 padding: `${scalePx(2)} ${scalePx(6)}`, borderRadius: "var(--radius-sm)",
                 fontSize: scalePx(9), fontWeight: 600, cursor: "pointer", outline: "none",
             }}>
-                {FPS_LABELS[fpsIndex]}
+                {RES_LABELS[resIndex]}
             </button>
         )}
     </div>
@@ -48,7 +48,7 @@ const RCDemoPage = () => {
     // MJPEG <img> 首帧到达信号：传给 CameraToggle 让 loading spinner 持续到
     // camera-node 真正有 JPEG 推过来，不只是 HTTP 成功。
     const [frameReady, setFrameReady] = useState(false);
-    const [fpsIndex, setFpsIndex] = useState(0);
+    const [resIndex, setResIndex] = useState(0);
     const [wsConnected, setWsConnected] = useState(false);
     const [isLandscape, setIsLandscape] = useState(() => window.innerWidth > window.innerHeight);
     const [bottomOpen, setBottomOpen] = useState(false);
@@ -286,9 +286,9 @@ const RCDemoPage = () => {
                 {/* 视频全屏 */}
                 <div style={{position: "absolute", inset: 0}}>
                     {cameraOn ? (
-                        <img src={`/api/camera/stream?fps=${FPS_OPTIONS[fpsIndex]}`}
+                        <img src={`/api/camera/stream?width=${RES_OPTIONS[resIndex].w}&height=${RES_OPTIONS[resIndex].h}`}
                              onLoad={() => setFrameReady(true)}
-                             style={{width: "100%", height: "100%", objectFit: "cover", display: "block"}} alt="" />
+                             style={{width: "100%", height: "100%", objectFit: "contain", background: "#000", display: "block"}} alt="" />
                     ) : (
                         <div
                             onPointerDown={e => { e.stopPropagation(); api.camera.open().then(d => { setCameraOn(d.camera_on); setCameraSyncKey(k => k + 1); }); }}
@@ -331,12 +331,12 @@ const RCDemoPage = () => {
                     <div style={{display: "flex", alignItems: "center", gap: scalePx(6), alignSelf: "flex-end"}}>
                         <CameraToggle key={cameraSyncKey} onStatusChange={setCameraOn} frameReady={frameReady} />
                         {cameraOn && (
-                            <button onClick={() => setFpsIndex(i => (i + 1) % 3)} style={{
-                                background: fpsIndex > 0 ? "var(--color-success)" : "rgba(255,255,255,0.15)",
+                            <button onClick={() => setResIndex(i => (i + 1) % 3)} style={{
+                                background: resIndex > 0 ? "var(--color-success)" : "rgba(255,255,255,0.15)",
                                 border: "none", color: "#fff", padding: `${scalePx(2)} ${scalePx(6)}`,
                                 borderRadius: "var(--radius-sm)", fontSize: scalePx(9), fontWeight: 600, cursor: "pointer",
                             }}>
-                                {FPS_LABELS[fpsIndex]}
+                                {RES_LABELS[resIndex]}
                             </button>
                         )}
                     </div>
@@ -402,7 +402,7 @@ const RCDemoPage = () => {
             <div style={{...S.col, gap, alignItems: "center", width: pVideoW}}>
                 {/* 顶部栏 */}
                 <div style={{display: "flex", justifyContent: "space-between", alignItems: "center", width: "100%", height: topH, marginTop: "5px"}}>
-                    <CameraBar scalePx={scalePx} cameraOn={cameraOn} fpsIndex={fpsIndex} frameReady={frameReady} onStatusChange={setCameraOn} onFpsChange={() => setFpsIndex(i => (i + 1) % 3)} syncKey={cameraSyncKey} />
+                    <CameraBar scalePx={scalePx} cameraOn={cameraOn} resIndex={resIndex} frameReady={frameReady} onStatusChange={setCameraOn} onResChange={() => setResIndex(i => (i + 1) % 3)} syncKey={cameraSyncKey} />
                     <div style={{display: "flex", gap: scalePx(8), fontSize: scalePx(10), whiteSpace: "nowrap", alignItems: "center"}}>
                         <FullscreenButton />
                         <span>左 <b style={S.success}>{leftSpeed >= 0 ? "+" : ""}{leftSpeed.toFixed(1)}</b></span>
@@ -414,9 +414,9 @@ const RCDemoPage = () => {
                 {/* 视频 */}
                 <div style={{borderRadius: "var(--radius-md)", overflow: "hidden", border: "2px solid var(--color-border)", flexShrink: 0}}>
                     {cameraOn ? (
-                        <img src={`/api/camera/stream?fps=${FPS_OPTIONS[fpsIndex]}`}
+                        <img src={`/api/camera/stream?width=${RES_OPTIONS[resIndex].w}&height=${RES_OPTIONS[resIndex].h}`}
                              onLoad={() => setFrameReady(true)}
-                             style={{width: pVideoW, height: pVideoH, objectFit: "cover", background: "#000", display: "block"}} alt="" />
+                             style={{width: pVideoW, height: pVideoH, objectFit: "contain", background: "#000", display: "block"}} alt="" />
                     ) : (
                         <div style={{width: pVideoW, height: pVideoH, background: "var(--color-bg-card)", display: "flex", alignItems: "center", justifyContent: "center", color: "var(--color-text-muted)", fontSize: scalePx(14)}}>
                             摄像头关闭

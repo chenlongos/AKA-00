@@ -72,13 +72,33 @@ def camera_status():
 
 @camera_bp.route("/stream")
 def video_stream():
-    """MJPEG视频流 - 直接从Camera读取最新帧，无竞争"""
+    """MJPEG视频流 - 直接从Camera读取最新帧，无竞争
+
+    前端通过 ?width=&height= 选择分辨率（高清1280x720 / 均衡800x600 /
+    省流640x480），默认 1280x720。帧率默认 15fps，JPEG 质量默认 90。
+    """
     collector = get_state_collector()
 
     if collector._camera is None or not hasattr(collector._camera, '_frame_ready'):
         return jsonify({"error": "camera not available"}), 500
 
     import cv2  # 延迟导入，避免拖慢启动
+
+    # 分辨率由前端指定，默认 1280x720（高清）
+    try:
+        width = int(request.args.get("width", 1280))
+        height = int(request.args.get("height", 720))
+    except (TypeError, ValueError):
+        width, height = 1280, 720
+    if width <= 0 or height <= 0:
+        width, height = 1280, 720
+
+    # 直接让摄像头以该分辨率原生采集（非 resize 拉伸）
+    collector._camera.set_resolution(width, height)
+
+    fps = 15       # 帧率默认 15
+    quality = 90   # 质量默认 90
+    interval = 1.0 / fps
 
     def generate():
         try:
@@ -90,12 +110,12 @@ def video_stream():
                 if not ret or frame is None:
                     time.sleep(0.05)
                     continue
-                ret, jpg = cv2.imencode('.jpg', frame, [cv2.IMWRITE_JPEG_QUALITY, 40])
+                ret, jpg = cv2.imencode('.jpg', frame, [cv2.IMWRITE_JPEG_QUALITY, quality])
                 if not ret:
                     continue
                 yield (b'--frame\r\n'
                        b'Content-Type: image/jpeg\r\n\r\n' + jpg.tobytes() + b'\r\n')
-                time.sleep(0.03)  # ~30fps 上限
+                time.sleep(interval)  # 控制到 ~15fps
         except GeneratorExit:
             pass
 

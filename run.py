@@ -27,10 +27,28 @@ class MJPEGStreamHandler(tornado.web.RequestHandler):
 
     async def get(self):
         collector = get_state_collector()
+
+        if collector._camera is None:
+            from app.services.camera_service import CameraService
+            service = CameraService.get_instance()
+            service._ensure_camera()
+
         if collector._camera is None or not hasattr(collector._camera, "_frame_ready"):
             self.set_status(500)
             self.write({"error": "camera not available"})
             return
+
+        # 分辨率由前端指定，默认 1280x720（高清）
+        try:
+            width = int(self.get_argument("width", "1280"))
+            height = int(self.get_argument("height", "720"))
+        except (ValueError, TypeError):
+            width, height = 1280, 720
+        if width <= 0 or height <= 0:
+            width, height = 1280, 720
+
+        # 直接让摄像头以该分辨率原生采集（非 resize 拉伸）
+        collector._camera.set_resolution(width, height)
 
         fps = int(self.get_argument("fps", "24"))
         interval = 1.0 / max(1, min(fps, 24))
@@ -76,7 +94,7 @@ class MJPEGStreamHandler(tornado.web.RequestHandler):
                     sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_CORK, 1)
                 self.write(frame_data)
                 await self.flush()
-            except tornado.iostream.StreamClosedError:
+            except (tornado.iostream.StreamClosedError, OSError):
                 break
             finally:
                 if has_cork:
