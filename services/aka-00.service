@@ -1,20 +1,29 @@
+# AKA-00 网页服务（HTTP 80 / HTTPS 443）
+# 部署：sudo cp services/aka-00.service /etc/systemd/system/ && sudo systemctl daemon-reload && sudo systemctl enable --now aka-00
+# 前置：日志目录 /var/log/aka-00 必须已存在且 radxa 可写（append: 在启动前就要能打开，
+#       systemd 不会自动创建；见 reset_identity.sh 所在目录的同级说明）
+# 说明：80/443 需要绑定特权端口，依赖 rknn 解释器上的文件能力：
+#       sudo setcap cap_net_bind_service=ep /home/radxa/miniforge3/envs/rknn/bin/python3.12
+
 [Unit]
-Description=AKA-00 Robot Server (RK3576)
-After=network.target NetworkManager.service
-Wants=NetworkManager.service
+Description=AKA-00 Web Server (HTTP 80 / HTTPS 443)
+After=network.target NetworkManager.service chenlong-ap.service
+Wants=chenlong-ap.service
+StartLimitIntervalSec=0
 
 [Service]
 Type=simple
-User=cat
-Environment=AKA_HOME=/home/cat/AKA-00
+User=radxa
+WorkingDirectory=/home/radxa/aka00
 Environment=PYTHONUNBUFFERED=1
-WorkingDirectory=/home/cat/AKA-00
-ExecStartPre=/bin/bash /home/cat/AKA-00/init_ap_web.sh --silent
-ExecStart=/bin/bash /home/cat/AKA-00/init.sh
-Restart=on-failure
-RestartSec=5
-StandardOutput=journal
-StandardError=journal
+Environment=APP_HTTP_PORT=80
+Environment=APP_HTTPS_PORT=443
+ExecStart=/home/radxa/miniforge3/envs/rknn/bin/python3.12 -u -X faulthandler /home/radxa/aka00/run.py
+Restart=always
+RestartSec=3
+StartLimitBurst=0
+StandardOutput=append:/var/log/aka-00/web.log
+StandardError=append:/var/log/aka-00/web.log
 SyslogIdentifier=aka-00
 
 [Install]

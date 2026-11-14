@@ -14,7 +14,7 @@ def info():
         ip = "unknown"
     return jsonify({
         "ip": ip,
-        "mac": get_mac_address("wlan0"),
+        "mac": get_mac_address(),
         "ws": get_ws_status(),
     })
 
@@ -26,7 +26,7 @@ def ip():
 
 @system_bp.route("/heartbeat")
 def heartbeat():
-    mac_address = get_mac_address("wlan0")
+    mac_address = get_mac_address()
     return jsonify({
         "status": "ok",
         "service": "AKA-00",

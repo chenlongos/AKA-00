@@ -1,0 +1,18 @@
+# 开机自动创建 chenlong-robot-xxxx 热点（NetworkManager AP 模式）
+# 部署：sudo cp services/chenlong-ap.service /etc/systemd/system/ && sudo systemctl daemon-reload && sudo systemctl enable --now chenlong-ap
+# 说明：无线网卡名、SSID 后缀、信道都由 init_ap_nm.sh 在开机时自动决定，
+#       脚本同时创建/修正 NetworkManager 连接 chenlong-ap（autoconnect=no，
+#       由本服务负责激活）。因此本单元不需要额外配置，换板/拷卡后仍可用。
+
+[Unit]
+Description=Chenlong Robot AP hotspot (chenlong-robot-xxxx)
+After=NetworkManager.service
+Wants=NetworkManager.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/bin/bash /home/radxa/aka00/init_ap_nm.sh
+
+[Install]
+WantedBy=multi-user.target

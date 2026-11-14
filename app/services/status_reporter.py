@@ -102,7 +102,7 @@ def _report(action: str, extra: dict = None):
     try:
         payload = {
             "action": action,
-            "physicalAddress": get_mac_address("wlan0"),
+            "physicalAddress": get_mac_address(),
             "payload": {
                 "cpu": _get_cpu_usage(),
                 "mem": _get_mem_usage(),
