@@ -6,3 +6,7 @@ output/
 checkpoints/
 dist/
 .DS_Store
+
+# 本地生成的 HTTPS 证书与私钥，禁止提交
+cert.pem
+key.pem
