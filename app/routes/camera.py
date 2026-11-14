@@ -74,8 +74,8 @@ def camera_status():
 def video_stream():
     """MJPEG视频流 - 直接从Camera读取最新帧，无竞争
 
-    前端通过 ?width=&height= 选择分辨率（高清1280x720 / 均衡800x600 /
-    省流640x480），默认 1280x720。帧率默认 15fps，JPEG 质量默认 90。
+    采集分辨率在打开摄像头时固定（320x180），不再按查询参数重开设备。
+    帧率默认 15fps，JPEG 质量 40。
     """
     collector = get_state_collector()
 
@@ -84,20 +84,8 @@ def video_stream():
 
     import cv2  # 延迟导入，避免拖慢启动
 
-    # 分辨率由前端指定，默认 1280x720（高清）
-    try:
-        width = int(request.args.get("width", 1280))
-        height = int(request.args.get("height", 720))
-    except (TypeError, ValueError):
-        width, height = 1280, 720
-    if width <= 0 or height <= 0:
-        width, height = 1280, 720
-
-    # 直接让摄像头以该分辨率原生采集（非 resize 拉伸）
-    collector._camera.set_resolution(width, height)
-
     fps = 15       # 帧率默认 15
-    quality = 90   # 质量默认 90
+    quality = 40   # 质量对齐参考实现
     interval = 1.0 / fps
 
     def generate():

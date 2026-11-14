@@ -27,7 +27,7 @@ class Camera:
     _instance: "Camera | None" = None
     _lock = threading.Lock()
 
-    def __init__(self, device: int = 0, width: int = 640, height: int = 480, fps: int = 15):
+    def __init__(self, device: int = 0, width: int = 320, height: int = 180, fps: int = 15):
         self._cap = None
         self._device = device
         self._width = width
@@ -42,7 +42,7 @@ class Camera:
         self._thread: threading.Thread | None = None
 
     @classmethod
-    def get_instance(cls, device: int = 0, width: int = 640, height: int = 480, fps: int = 15) -> "Camera":
+    def get_instance(cls, device: int = 0, width: int = 320, height: int = 180, fps: int = 15) -> "Camera":
         """获取 Camera 单例"""
         if cls._instance is None:
             with cls._lock:
@@ -54,12 +54,13 @@ class Camera:
         return cls._instance
 
     def _apply_format(self, target_w: int, target_h: int, cv2) -> tuple[int, int]:
-        """对已打开的 VideoCapture 设置 MJPG + 分辨率 + 帧率，并回读实际值。
+        """对已打开的 VideoCapture 设置分辨率 + 帧率，并回读实际值。
 
+        不再强制 MJPG FOURCC，交给驱动选择默认像素格式（低分辨率下
+        YUYV 带宽足够，避免 MJPG 解码/驱动兼容性问题）。
         V4L2 驱动对 set() 的返回值不可靠（可能静默失败），必须用 get() 回读。
         返回 (实际宽度, 实际高度)。
         """
-        self._cap.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*"MJPG"))
         self._cap.set(cv2.CAP_PROP_FRAME_WIDTH, target_w)
         self._cap.set(cv2.CAP_PROP_FRAME_HEIGHT, target_h)
         self._cap.set(cv2.CAP_PROP_FPS, self._fps)
@@ -74,7 +75,7 @@ class Camera:
         return actual_w, actual_h
 
     def _open(self) -> bool:
-        """打开摄像头，设置 MJPG 格式 + 分辨率 + 帧率，回读实际分辨率。"""
+        """打开摄像头，设置分辨率 + 帧率，回读实际分辨率。"""
         cv2 = _ensure_cv2()
         if cv2 is None:
             return False
@@ -87,31 +88,42 @@ class Camera:
         return True
 
     def set_resolution(self, width: int, height: int) -> bool:
-        """切换采集分辨率：重开设备 + 设置 MJPG + 回读实际值。
+        """切换采集分辨率：先让采集线程安全退出，再重开设备。
 
-        V4L2 驱动的 set() 可能静默失败，必须回读 get() 验证；不匹配时
-        打印警告并以实际值更新内部状态，保证后续编码用正确的帧尺寸。
+        推流端点已固定采集分辨率、不再逐连接调用本方法；保留它是为了
+        万一有显式切换需求时不会在采集线程读帧的同时 release/重开 UVC
+        （那会造成 use-after-release 并可能拖死 UVC/CMA）。
         """
         cv2 = _ensure_cv2()
         if width == self._width and height == self._height and self._cap is not None and self._cap.isOpened():
             return True
         if cv2 is None:
             return False
+        was_running = self._running
+        if was_running:
+            self._running = False
+            if self._thread is not None:
+                self._thread.join(timeout=1)
+                self._thread = None
+        ok = False
         with self._cap_lock:
             if self._cap is not None:
                 self._cap.release()
-            self._cap = cv2.VideoCapture(self._device)
-            ok = False
-            if self._cap.isOpened():
+                self._cap = None
+            cap = cv2.VideoCapture(self._device)
+            if cap.isOpened():
+                self._cap = cap
                 actual_w, actual_h = self._apply_format(width, height, cv2)
                 self._width, self._height = actual_w, actual_h
                 ok = True
             else:
-                self._cap = None
+                cap.release()
             with self._frame_lock:
                 self._frame = None
             self._frame_ready.clear()
-            return ok
+        if was_running:
+            self._start_capture()
+        return ok
 
     def _start_capture(self):
         """启动采集线程"""
@@ -144,8 +156,9 @@ class Camera:
                 time.sleep(interval - elapsed)
 
     def is_available(self) -> bool:
-        """检查摄像头是否可用"""
-        return self._cap is not None and self._cap.isOpened()
+        """检查摄像头是否可用（与 release/重开互斥，避免访问已释放的 cap）"""
+        with self._cap_lock:
+            return self._cap is not None and self._cap.isOpened()
 
     def read(self):
         """读取最新帧（不拷贝，直接返回引用）"""

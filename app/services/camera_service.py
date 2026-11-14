@@ -22,7 +22,7 @@ class CameraService:
                     cls._instance = CameraService()
         return cls._instance
 
-    def _ensure_camera(self, width: int = 640, height: int = 480, fps: int = 15):
+    def _ensure_camera(self, width: int = 320, height: int = 180, fps: int = 15):
         """确保摄像头已初始化，参数指定初始采集分辨率。"""
         if self._camera is None:
             self._camera = Camera.get_instance(

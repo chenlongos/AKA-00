@@ -38,18 +38,8 @@ class MJPEGStreamHandler(tornado.web.RequestHandler):
             self.write({"error": "camera not available"})
             return
 
-        # 分辨率由前端指定，默认 1280x720（高清）
-        try:
-            width = int(self.get_argument("width", "1280"))
-            height = int(self.get_argument("height", "720"))
-        except (ValueError, TypeError):
-            width, height = 1280, 720
-        if width <= 0 or height <= 0:
-            width, height = 1280, 720
-
-        # 直接让摄像头以该分辨率原生采集（非 resize 拉伸）
-        collector._camera.set_resolution(width, height)
-
+        # 采集分辨率在打开摄像头时固定（320x180），推流不再逐连接重开 UVC：
+        # 反复 close/reopen 会与采集线程读帧竞争，并可能拖死 UVC/CMA。
         fps = int(self.get_argument("fps", "24"))
         interval = 1.0 / max(1, min(fps, 24))
 
@@ -98,7 +88,11 @@ class MJPEGStreamHandler(tornado.web.RequestHandler):
                 break
             finally:
                 if has_cork:
-                    sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_CORK, 0)
+                    try:
+                        sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_CORK, 0)
+                    except OSError:
+                        # 客户端已断开时 fd 已失效，忽略即可
+                        pass
 
             await tornado.gen.sleep(interval)
 
