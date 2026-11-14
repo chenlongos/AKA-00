@@ -270,6 +270,22 @@ const RCDemoPage = () => {
         letterSpacing: "2px", cursor: "pointer", outline: "none",
     };
 
+    // WS 断开时的可见提示：摇杆已由 controlSocket 自动回退到 HTTP /api/control
+    const wsOffline = !wsConnected;
+    const wsBannerInline = wsOffline ? (
+        <div style={{
+            display: "flex", alignItems: "center", gap: scalePx(6),
+            width: "100%", padding: `${scalePx(5)} ${scalePx(8)}`,
+            borderRadius: "var(--radius-sm)",
+            background: "rgba(239,68,68,0.12)",
+            border: "1px solid rgba(239,68,68,0.45)",
+            color: "#fca5a5", fontSize: scalePx(11), lineHeight: 1.35, flexShrink: 0,
+        }}>
+            <span style={{width: scalePx(6), height: scalePx(6), borderRadius: "50%", background: "#ef4444", flexShrink: 0}} />
+            <span>实时通道未连接，摇杆已回退到 HTTP 备用控制（重连中…）</span>
+        </div>
+    ) : null;
+
     // ====== 横屏：视频全屏 + 浮层控件 ======
     if (isLandscape) {
         // 读取实际 safe-area-inset-bottom（iPhone 横条 ~34px，普通设备 0）
@@ -297,6 +313,14 @@ const RCDemoPage = () => {
                         </div>
                     )}
                 </div>
+
+                {/* WS 断开提示（横屏浮层） */}
+                {wsBannerInline && (
+                    <div style={{position: "absolute", top: scalePx(40), left: 0, right: 0, zIndex: 4,
+                        display: "flex", justifyContent: "center", pointerEvents: "none"}}>
+                        <div style={{maxWidth: "70%"}}>{wsBannerInline}</div>
+                    </div>
+                )}
 
                 {/* 顶部信息 */}
                 <div style={{position: "absolute", top: 0, left: 0, right: 0, zIndex: 2,
@@ -410,6 +434,9 @@ const RCDemoPage = () => {
                         <span style={S.dot(wsConnected)} />
                     </div>
                 </div>
+
+                {/* WS 断开提示（竖屏内联） */}
+                {wsBannerInline}
 
                 {/* 视频 */}
                 <div style={{borderRadius: "var(--radius-md)", overflow: "hidden", border: "2px solid var(--color-border)", flexShrink: 0}}>

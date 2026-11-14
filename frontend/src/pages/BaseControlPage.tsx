@@ -15,6 +15,7 @@ const BaseControlPage = () => {
     const [leftSpeed, setLeftSpeed] = useState(0);
     const [rightSpeed, setRightSpeed] = useState(0);
     const [wsReady, setWsReady] = useState(false);
+    const [wsConnected, setWsConnected] = useState(false);
     const [isLandscape, setIsLandscape] = useState(() => window.innerWidth > window.innerHeight);
     const [alertMsg, setAlertMsg] = useState("");
     const [forwardSpeed, setForwardSpeed] = useState(50);
@@ -37,7 +38,7 @@ const BaseControlPage = () => {
 
     useEffect(() => {
         controlSocket.connect(
-            undefined,
+            setWsConnected,
             (s) => {
                 setLeftSpeed(s.left);
                 setRightSpeed(s.right);
@@ -118,6 +119,23 @@ const BaseControlPage = () => {
     const cellSize = Math.round((dpadSize - dpadGap * 2) / 3);
     const btnFontSize = Math.round(16 * scale);
     const contentW = Math.min(window.innerWidth - Math.max(60, window.innerWidth * 0.08), Math.round(400 * scale));
+
+    // WS 断开时的可见提示：摇杆已由 controlSocket 自动回退到 HTTP /api/control
+    const wsBanner = !wsConnected ? (
+        <div style={{
+            display: "flex", alignItems: "center", gap: scalePx(6),
+            width: "100%", maxWidth: contentW, marginTop: scalePx(8),
+            padding: `${scalePx(5)} ${scalePx(8)}`,
+            borderRadius: "var(--radius-sm)",
+            background: "rgba(239,68,68,0.12)",
+            border: "1px solid rgba(239,68,68,0.45)",
+            color: "#fca5a5", fontSize: scalePx(11), lineHeight: 1.35,
+        }}>
+            <span style={{width: scalePx(6), height: scalePx(6), borderRadius: "50%", background: "#ef4444", flexShrink: 0}} />
+            <span>实时通道未连接，摇杆已回退到 HTTP 备用控制（重连中…）</span>
+        </div>
+    ) : null;
+
     const dpadBtn = (dir: string, label: string, bgColor: string) => (
         <button
             onPointerDown={(e) => { e.preventDefault(); e.stopPropagation(); handlePressStart(dir, dir === "left" || dir === "right" ? turnSpeed : forwardSpeed); }}
@@ -213,6 +231,7 @@ const BaseControlPage = () => {
                                 </div>
                             </div>
 
+                            {wsBanner}
                             <div style={{width: "100%"}}><Speed /></div>
                             <div style={{width: "100%", flex: 1}}><SideButtons /></div>
                         </div>
@@ -249,6 +268,7 @@ const BaseControlPage = () => {
                 </div>
             </div>
 
+            {wsBanner}
             <div style={{marginTop: scalePx(12)}}><Dpad /></div>
             <div style={{marginTop: scalePx(10), width: "100%", maxWidth: contentW}}><Speed /></div>
             <div style={{marginTop: scalePx(12), width: "100%", maxWidth: contentW}}><SideButtons /></div>

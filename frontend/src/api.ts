@@ -90,6 +90,12 @@ export class ControlSocket {
     private onStatusChange: ((connected: boolean) => void) | null = null;
     private onMotorStatus: ((status: MotorStatus) => void) | null = null;
     private onJson: ((msg: JsonMsg) => void) | null = null;
+    // HTTP 兜底指令的节流状态
+    private _fallbackLast = { action: "", speed: -1, ts: 0 };
+
+    get connected(): boolean {
+        return this.ws?.readyState === WebSocket.OPEN;
+    }
 
     connect(
         onStatus?: (connected: boolean) => void,
@@ -156,13 +162,37 @@ export class ControlSocket {
     }
 
     sendJoystick(x: number, y: number) {
-        if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return;
-        const buf = new ArrayBuffer(3);
-        const dv = new DataView(buf);
-        dv.setUint8(0, 0xAA);
-        dv.setInt8(1, Math.max(-128, Math.min(127, x)));
-        dv.setInt8(2, Math.max(-128, Math.min(127, y)));
-        this.ws.send(buf);
+        if (this.ws && this.ws.readyState === WebSocket.OPEN) {
+            const buf = new ArrayBuffer(3);
+            const dv = new DataView(buf);
+            dv.setUint8(0, 0xAA);
+            dv.setInt8(1, Math.max(-128, Math.min(127, x)));
+            dv.setInt8(2, Math.max(-128, Math.min(127, y)));
+            this.ws.send(buf);
+            return;
+        }
+        // WS 未连接时自动回退到已确认可用的 HTTP 通道，避免摇杆指令被静默丢弃
+        this._httpFallback(x, y);
+    }
+
+    // 兜底：把摇杆向量映射为 /api/control 的离散动作（up/down/left/right/stop）
+    private _httpFallback(x: number, y: number) {
+        let action = "stop";
+        let speed = 0;
+        if (y > 0) { action = "up"; speed = y; }
+        else if (y < 0) { action = "down"; speed = -y; }
+        else if (x > 0) { action = "right"; speed = x; }
+        else if (x < 0) { action = "left"; speed = -x; }
+
+        const speedInt = Math.round(speed);
+        const now = Date.now();
+        const last = this._fallbackLast;
+        // 限流：相同指令 300ms 内不重复；非 stop 指令最快 ~8 次/秒
+        if (action === last.action && speedInt === last.speed && now - last.ts < 300) return;
+        if (action !== "stop" && now - last.ts < 120) return;
+        this._fallbackLast = {action, speed: speedInt, ts: now};
+        // 非 stop 指令带 800ms 自动停车：即使 stop 丢失或页面关闭也不会持续驱动
+        motor.action(action, speedInt, action === "stop" ? 0 : 800).catch(() => {});
     }
 
     sendAction(action: string, speed: number = 50, time: number = 0) {
