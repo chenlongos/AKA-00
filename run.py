@@ -15,7 +15,7 @@ import tornado.wsgi
 
 from app import create_app
 from app.routes._utils import get_wifi_ip
-from app.services import get_control_service
+from app.services import get_control_service, record_ws_connect, record_ws_disconnect, record_ws_joystick
 from src.state import get_state_collector
 
 app = create_app()
@@ -127,15 +127,34 @@ class ControlWebSocket(tornado.websocket.WebSocketHandler):
         return True
 
     def open(self):
-        self.set_nodelay(True)
+        # 非关键逻辑全部隔离：任何异常都不能导致连接被关闭
+        self._status_timer = None
         self._last_left = 0
         self._last_right = 0
         self._status_ticks = 0
-        self._status_timer = tornado.ioloop.PeriodicCallback(
-            self._push_status, 200
-        )
-        self._status_timer.start()
-        self._send_json({"type": "ip", "ip": get_wifi_ip()})
+        try:
+            self.set_nodelay(True)
+            self._status_timer = tornado.ioloop.PeriodicCallback(
+                self._push_status, 200
+            )
+            self._status_timer.start()
+        except Exception as e:
+            print(f"[ws] 状态推送启动失败（不影响控制）: {e}")
+
+        ip = None
+        try:
+            ip = get_wifi_ip()
+        except Exception as e:
+            print(f"[ws] 获取本机 IP 失败，跳过欢迎帧: {e}")
+
+        try:
+            clients = record_ws_connect()
+            print(f"[ws] 控制通道已连接: {self.request.remote_ip} (clients={clients})")
+        except Exception as e:
+            print(f"[ws] 连接计数失败: {e}")
+
+        if ip:
+            self._send_json({"type": "ip", "ip": ip})
 
     async def on_message(self, message):
         if not isinstance(message, bytes) or len(message) < 2:
@@ -145,10 +164,13 @@ class ControlWebSocket(tornado.websocket.WebSocketHandler):
         # 摇杆: [0xAA, x, y]
         if message[0] == 0xAA:
             from app.services.status_reporter import log_command
-            log_command({"type": "joystick", "x": message[1] if message[1] < 128 else message[1] - 256,
-                         "y": message[2] if message[2] < 128 else message[2] - 256})
             x = message[1] if message[1] < 128 else message[1] - 256
             y = message[2] if message[2] < 128 else message[2] - 256
+            log_command({"type": "joystick", "x": x, "y": y})
+            try:
+                record_ws_joystick(x, y)
+            except Exception as e:
+                print(f"[ws] 摇杆状态记录失败: {e}")
             left = max(-60, min(60, y + x))
             right = max(-60, min(60, y - x))
             await tornado.ioloop.IOLoop.current().run_in_executor(
@@ -184,7 +206,12 @@ class ControlWebSocket(tornado.websocket.WebSocketHandler):
             self._send_json({"type": "raw_command", "result": result})
 
         elif typ == "ip":
-            self._send_json({"type": "ip", "ip": get_wifi_ip()})
+            try:
+                ip = get_wifi_ip()
+            except Exception as e:
+                print(f"[ws] 获取本机 IP 失败: {e}")
+                ip = "unknown"
+            self._send_json({"type": "ip", "ip": ip})
 
         elif typ == "reinitialize":
             result = await tornado.ioloop.IOLoop.current().run_in_executor(
@@ -193,7 +220,13 @@ class ControlWebSocket(tornado.websocket.WebSocketHandler):
             self._send_json({"type": "reinitialize", "result": result})
 
     def on_close(self):
-        self._status_timer.stop()
+        if self._status_timer is not None:
+            self._status_timer.stop()
+        try:
+            clients = record_ws_disconnect()
+            print(f"[ws] 控制通道已断开 (clients={clients})")
+        except Exception as e:
+            print(f"[ws] 断开计数失败: {e}")
         tornado.ioloop.IOLoop.current().add_callback(
             self._stop_motor_async
         )
@@ -291,5 +324,8 @@ if __name__ == "__main__":
             },
         ).listen(https_port)
         print(f"HTTPS listening on port {https_port}")
+
+    print(f"WebSocket 控制端点: ws://<ip>:{http_port}/ws/control")
+    print(f"WS 状态观测: GET http://<ip>:{http_port}/api/system/info (字段 ws)")
 
     tornado.ioloop.IOLoop.current().start()
