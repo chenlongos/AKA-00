@@ -146,10 +146,10 @@ AKA-00/
 
 | 变量名 | 默认值 | 说明 |
 |--------|--------|------|
-| `APP_HTTP_PORT` | 80 (Linux) / 5000 (Windows) | HTTP 服务端口 |
-| `APP_HTTPS_PORT` | 443 (Linux) / 5443 (Windows) | HTTPS 服务端口 |
-| `APP_CERT_PATH` | /root/AKA-00/cert.pem | HTTPS 证书路径 |
-| `APP_KEY_PATH` | /root/AKA-00/key.pem | HTTPS 密钥路径 |
+| `APP_HTTP_PORT` | 80 | HTTP 服务端口 |
+| `APP_HTTPS_PORT` | 443 | HTTPS 服务端口 |
+| `APP_CERT_PATH` | <项目目录>/cert.pem | HTTPS 证书路径 |
+| `APP_KEY_PATH` | <项目目录>/key.pem | HTTPS 密钥路径 |
 
 ## API 接口
 

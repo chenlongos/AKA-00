@@ -273,15 +273,16 @@ if __name__ == "__main__":
     tornado_app = make_app()
 
     # HTTP
-    http_port = int(os.getenv("APP_HTTP_PORT", "5000" if os.name == "nt" else "80"))
+    http_port = int(os.getenv("APP_HTTP_PORT", "80"))
     tornado.httpserver.HTTPServer(tornado_app).listen(http_port)
     print(f"HTTP listening on port {http_port}")
 
     # HTTPS
-    cert_path = os.getenv("APP_CERT_PATH", "/home/cat/AKA-00/cert.pem")
-    key_path = os.getenv("APP_KEY_PATH", "/home/cat/AKA-00/key.pem")
+    project_dir = os.path.dirname(os.path.abspath(__file__))
+    cert_path = os.getenv("APP_CERT_PATH", os.path.join(project_dir, "cert.pem"))
+    key_path = os.getenv("APP_KEY_PATH", os.path.join(project_dir, "key.pem"))
     if ensure_cert(cert_path, key_path):
-        https_port = int(os.getenv("APP_HTTPS_PORT", "5443" if os.name == "nt" else "443"))
+        https_port = int(os.getenv("APP_HTTPS_PORT", "443"))
         tornado.httpserver.HTTPServer(
             tornado_app,
             ssl_options={
