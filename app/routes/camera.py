@@ -53,7 +53,11 @@ def snapshot():
 @camera_bp.route("/open", methods=["POST"])
 def camera_open():
     service = CameraService.get_instance()
-    service._ensure_camera()
+    try:
+        service._ensure_camera()
+    except Exception as e:
+        # 打开失败返回 JSON 错误（而非 500 HTML），前端才能解析并提示
+        return jsonify({"camera_on": False, "error": str(e)}), 500
     available = service.is_available()
     return jsonify({"camera_on": available})
 

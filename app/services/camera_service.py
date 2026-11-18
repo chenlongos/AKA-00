@@ -26,7 +26,7 @@ class CameraService:
         """确保摄像头已初始化，参数指定初始采集分辨率。"""
         if self._camera is None:
             self._camera = Camera.get_instance(
-                device=0,
+                device="/dev/video25",
                 width=width,
                 height=height,
                 fps=fps,

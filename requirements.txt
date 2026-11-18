@@ -2,3 +2,5 @@ pyserial
 python-periphery
 flask
 tornado
+numpy
+opencv-python

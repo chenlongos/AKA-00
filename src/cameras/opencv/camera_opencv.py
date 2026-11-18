@@ -12,7 +12,9 @@ def _ensure_cv2():
         try:
             import cv2
             _cv2 = cv2
-        except ImportError:
+        except ImportError as e:
+            import sys
+            print(f"[Camera] cv2 导入失败，摄像头不可用: {e}", file=sys.stderr, flush=True)
             _cv2 = False
     return _cv2 if _cv2 else None
 
@@ -27,7 +29,7 @@ class Camera:
     _instance: "Camera | None" = None
     _lock = threading.Lock()
 
-    def __init__(self, device: int = 0, width: int = 320, height: int = 180, fps: int = 15):
+    def __init__(self, device: int | str = 0, width: int = 320, height: int = 180, fps: int = 15):
         self._cap = None
         self._device = device
         self._width = width
@@ -42,15 +44,18 @@ class Camera:
         self._thread: threading.Thread | None = None
 
     @classmethod
-    def get_instance(cls, device: int = 0, width: int = 320, height: int = 180, fps: int = 15) -> "Camera":
+    def get_instance(cls, device: int | str = 0, width: int = 320, height: int = 180, fps: int = 15) -> "Camera":
         """获取 Camera 单例"""
         if cls._instance is None:
             with cls._lock:
                 if cls._instance is None:
-                    cls._instance = Camera(device, width, height, fps)
-                    if not cls._instance._open():
+                    instance = Camera(device, width, height, fps)
+                    if not instance._open():
+                        # 打开失败不缓存坏实例（_instance 保持 None），
+                        # 否则后续 get_instance 直接返回坏单例，永远不会重试打开设备
                         raise RuntimeError(f"Failed to open camera device {device}")
-                    cls._instance._start_capture()
+                    instance._start_capture()
+                    cls._instance = instance
         return cls._instance
 
     def _apply_format(self, target_w: int, target_h: int, cv2) -> tuple[int, int]:
@@ -79,8 +84,17 @@ class Camera:
         cv2 = _ensure_cv2()
         if cv2 is None:
             return False
-        self._cap = cv2.VideoCapture(self._device)
+        # 显式指定 V4L2 后端：字符串路径默认走 FFMPEG，部分构建会把
+        # /dev/videoX 当文件打开而失败，且 FFMPEG 后端 set() 分辨率不可靠
+        self._cap = cv2.VideoCapture(self._device, cv2.CAP_V4L2)
         if not self._cap.isOpened():
+            import sys
+            print(
+                f"[Camera] 打开设备 {self._device} 失败 (V4L2): "
+                f"设备可能被其它进程占用、权限不足或节点不存在",
+                file=sys.stderr, flush=True,
+            )
+            self._cap.release()
             self._cap = None
             return False
         actual_w, actual_h = self._apply_format(self._width, self._height, cv2)
@@ -110,7 +124,7 @@ class Camera:
             if self._cap is not None:
                 self._cap.release()
                 self._cap = None
-            cap = cv2.VideoCapture(self._device)
+            cap = cv2.VideoCapture(self._device, cv2.CAP_V4L2)
             if cap.isOpened():
                 self._cap = cap
                 actual_w, actual_h = self._apply_format(width, height, cv2)
