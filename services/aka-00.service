@@ -1,9 +1,10 @@
 # AKA-00 网页服务（HTTP 80 / HTTPS 443）
-# 部署：sudo cp services/aka-00.service /etc/systemd/system/ && sudo systemctl daemon-reload && sudo systemctl enable --now aka-00
-# 前置：日志目录 /var/log/aka-00 必须已存在且 radxa 可写（append: 在启动前就要能打开，
-#       systemd 不会自动创建；见 reset_identity.sh 所在目录的同级说明）
-# 说明：80/443 需要绑定特权端口，依赖 rknn 解释器上的文件能力：
-#       sudo setcap cap_net_bind_service=ep /home/radxa/miniforge3/envs/rknn/bin/python3.12
+# 部署：由 deploy_ap_services.sh 渲染安装（替换 __USER__ / __APP_DIR__ / __PYTHON__）：
+#       ./deploy_ap_services.sh
+# 前置：日志目录 /var/log/aka-00 必须已存在且运行用户可写（append: 在启动前就要能打开，
+#       systemd 不会自动创建；部署脚本会负责创建）
+# 说明：80/443 需要绑定特权端口，依赖解释器上的文件能力：
+#       sudo setcap cap_net_bind_service=ep $(readlink -f <python>)  # 部署脚本会自动加
 
 [Unit]
 Description=AKA-00 Web Server (HTTP 80 / HTTPS 443)
@@ -13,12 +14,12 @@ StartLimitIntervalSec=0
 
 [Service]
 Type=simple
-User=radxa
-WorkingDirectory=/home/radxa/aka00
+User=__USER__
+WorkingDirectory=__APP_DIR__
 Environment=PYTHONUNBUFFERED=1
 Environment=APP_HTTP_PORT=80
 Environment=APP_HTTPS_PORT=443
-ExecStart=/home/radxa/miniforge3/envs/rknn/bin/python3.12 -u -X faulthandler /home/radxa/aka00/run.py
+ExecStart=__PYTHON__ -u -X faulthandler __APP_DIR__/run.py
 Restart=always
 RestartSec=3
 StartLimitBurst=0

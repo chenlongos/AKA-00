@@ -30,6 +30,7 @@
 - [开发板使用](./06-development/dev-board.md)
 - [代码结构](./06-development/structure.md)
 - [调试方法](./06-development/debug.md)
+- [板载 WiFi SoftAP 问题记录](./06-development/wifi-softap.md)
 - [镜像的制作](./06-development/image_creation.md)
 
 ## 测试

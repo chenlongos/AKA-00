@@ -1,18 +1,25 @@
-# 开机自动创建 chenlong-robot-xxxx 热点（NetworkManager AP 模式）
-# 部署：sudo cp services/chenlong-ap.service /etc/systemd/system/ && sudo systemctl daemon-reload && sudo systemctl enable --now chenlong-ap
-# 说明：无线网卡名、SSID 后缀、信道都由 init_ap_nm.sh 在开机时自动决定，
-#       脚本同时创建/修正 NetworkManager 连接 chenlong-ap（autoconnect=no，
-#       由本服务负责激活）。因此本单元不需要额外配置，换板/拷卡后仍可用。
+# 开机自动创建 chenlong-robot-xxxx 热点（hostapd 方案）
+# 部署：由 deploy_ap_services.sh 渲染安装（把 __APP_DIR__ 替换成实际项目目录）：
+#       ./deploy_ap_services.sh
+# 说明：无线网卡名、SSID 后缀、信道都由 init_ap_hostapd.sh 在开机时自动决定，
+#       脚本自己起 hostapd + dnsmasq，并把 NetworkManager 对 wlan* 的托管关掉。
+#       因此本单元不需要额外配置，换板/拷卡后仍可用。
+#
+# 为什么不是 NetworkManager 的 AP 模式：NM 不暴露 DTIM/WMM/HT/beacon 间隔等
+# 参数，且它给 AP 地址加的 noprefixroute 会丢直连路由；hostapd 能直接控制
+# 这些，见 init_ap_hostapd.sh 头部说明与 docs/src/06-development/wifi-softap.md。
 
 [Unit]
 Description=Chenlong Robot AP hotspot (chenlong-robot-xxxx)
-After=NetworkManager.service
+After=NetworkManager.service network.target
 Wants=NetworkManager.service
 
 [Service]
 Type=oneshot
 RemainAfterExit=yes
-ExecStart=/bin/bash /home/radxa/aka00/init_ap_nm.sh
+ExecStart=/bin/bash __APP_DIR__/init_ap_hostapd.sh
+# 退出后 hostapd/dnsmasq 以守护方式继续运行；停服务时一并收掉
+ExecStop=/bin/bash -c 'pkill -f "hostapd .*/run/aka-ap/" ; pkill -f "dnsmasq .*/run/aka-ap/" ; true'
 
 [Install]
 WantedBy=multi-user.target
