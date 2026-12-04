@@ -167,9 +167,13 @@ class ControlWebSocket(tornado.websocket.WebSocketHandler):
                 print(f"[ws] 摇杆状态记录失败: {e}")
             left = max(-60, min(60, y + x))
             right = max(-60, min(60, y - x))
-            await tornado.ioloop.IOLoop.current().run_in_executor(
-                None, get_control_service().run_motor, left, right
-            )
+            # 外设故障时静默忽略，避免每条摇杆帧都抛异常
+            try:
+                await tornado.ioloop.IOLoop.current().run_in_executor(
+                    None, get_control_service().run_motor, left, right
+                )
+            except Exception:
+                pass
             return
         # JSON 命令: [0xDD, json_bytes...]
         if message[0] == 0xDD:
@@ -184,19 +188,25 @@ class ControlWebSocket(tornado.websocket.WebSocketHandler):
         service = get_control_service()
 
         if typ == "action":
-            result = await tornado.ioloop.IOLoop.current().run_in_executor(
-                None,
-                service.execute_action,
-                cmd.get("action", "stop"),
-                cmd.get("speed", 50),
-                cmd.get("time", 0),
-            )
+            try:
+                result = await tornado.ioloop.IOLoop.current().run_in_executor(
+                    None,
+                    service.execute_action,
+                    cmd.get("action", "stop"),
+                    cmd.get("speed", 50),
+                    cmd.get("time", 0),
+                )
+            except Exception as e:
+                result = {"status": "error", "message": str(e)}
             self._send_json({"type": "action", "result": result})
 
         elif typ == "raw_command":
-            result = await tornado.ioloop.IOLoop.current().run_in_executor(
-                None, service.send_raw_command, cmd.get("cmd", "")
-            )
+            try:
+                result = await tornado.ioloop.IOLoop.current().run_in_executor(
+                    None, service.send_raw_command, cmd.get("cmd", "")
+                )
+            except Exception as e:
+                result = {"status": "error", "message": str(e)}
             self._send_json({"type": "raw_command", "result": result})
 
         elif typ == "ip":
@@ -208,9 +218,12 @@ class ControlWebSocket(tornado.websocket.WebSocketHandler):
             self._send_json({"type": "ip", "ip": ip})
 
         elif typ == "reinitialize":
-            result = await tornado.ioloop.IOLoop.current().run_in_executor(
-                None, service.reinitialize_motor_pair
-            )
+            try:
+                result = await tornado.ioloop.IOLoop.current().run_in_executor(
+                    None, service.reinitialize_motor_pair
+                )
+            except Exception as e:
+                result = {"status": "error", "message": str(e)}
             self._send_json({"type": "reinitialize", "result": result})
 
     def on_close(self):
@@ -226,9 +239,12 @@ class ControlWebSocket(tornado.websocket.WebSocketHandler):
         )
 
     async def _stop_motor_async(self):
-        await tornado.ioloop.IOLoop.current().run_in_executor(
-            None, get_control_service().run_motor, 0, 0
-        )
+        try:
+            await tornado.ioloop.IOLoop.current().run_in_executor(
+                None, get_control_service().run_motor, 0, 0
+            )
+        except Exception:
+            pass
 
     def _send_json(self, data: dict):
         try:

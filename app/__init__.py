@@ -26,7 +26,7 @@ def create_app():
         pass
 
     from .services import init_control_service
-    from .services.control_service import HardwareReleasedError
+    from .services.control_service import HardwareReleasedError, HardwareUnavailableError
     from .routes.api import api_bp
     from .routes.wifi import wifi_bp
     from .routes.frontend import frontend_bp
@@ -35,6 +35,11 @@ def create_app():
     def handle_hardware_released(exc):
         # demo 运行期间硬件已让渡，控制类请求统一 503
         return jsonify({"status": "hardware_released", "error": str(exc)}), 503
+
+    @app.errorhandler(HardwareUnavailableError)
+    def handle_hardware_unavailable(exc):
+        # 外设初始化失败（如 ESP32 无响应），服务仍运行，控制类请求返回 503
+        return jsonify({"status": "hardware_unavailable", "error": str(exc)}), 503
 
     @app.before_request
     def handle_cors_preflight():

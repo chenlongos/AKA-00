@@ -1,6 +1,6 @@
 from flask import Blueprint, jsonify
 from app.routes._utils import get_wifi_ip, get_mac_address
-from app.services import get_ws_status
+from app.services import get_ws_status, get_control_service
 from app.services.status_reporter import _get_cpu_usage, _get_mem_usage, _get_disk, _get_uptime
 
 system_bp = Blueprint("system", __name__, url_prefix="/api/system")
@@ -12,10 +12,15 @@ def info():
         ip = get_wifi_ip()
     except Exception:
         ip = "unknown"
+    try:
+        hardware = get_control_service().hardware_status()
+    except Exception:
+        hardware = None
     return jsonify({
         "ip": ip,
         "mac": get_mac_address(),
         "ws": get_ws_status(),
+        "hardware": hardware,
     })
 
 

@@ -12,6 +12,10 @@ class HardwareReleasedError(RuntimeError):
     """硬件已让渡给外部程序（demo）时调用控制接口抛出。"""
 
 
+class HardwareUnavailableError(RuntimeError):
+    """外设初始化失败（如 ESP32-C3 无响应）导致硬件不可用时抛出。"""
+
+
 class ControlService:
     def __init__(self, config):
         self._config = config
@@ -21,8 +25,18 @@ class ControlService:
         self._arm_lock = threading.Lock()
         self._hardware_lock = threading.Lock()
         self._hardware_released = False
-        self._motor_pair = self._create_motor_pair()
-        self._gripper = self._create_gripper()
+        # 外设故障不应阻止服务启动：初始化失败时降级为 None，
+        # 控制类调用抛出 HardwareUnavailableError，可通过 reinitialize 重连。
+        try:
+            self._motor_pair = self._create_motor_pair()
+        except Exception as e:
+            print(f"[control] 底盘初始化失败，电机控制暂不可用（其余服务正常启动）: {e}")
+            self._motor_pair = None
+        try:
+            self._gripper = self._create_gripper()
+        except Exception as e:
+            print(f"[control] 夹爪初始化失败，机械臂控制暂不可用（其余服务正常启动）: {e}")
+            self._gripper = None
 
     def _create_motor_pair(self):
         motor_pair = create_motor_pair(
@@ -86,13 +100,20 @@ class ControlService:
         with self._hardware_lock:
             if not self._hardware_released:
                 return {"status": "already_acquired"}
-            motor_pair = self._create_motor_pair()
-            gripper = self._create_gripper()
-            # 构造成功后再替换，避免半更新状态
-            self._motor_pair = motor_pair
-            with self._arm_lock:
-                self._gripper = gripper
+            errors = []
+            try:
+                self._motor_pair = self._create_motor_pair()
+            except Exception as e:
+                self._motor_pair = None
+                errors.append(f"motor: {e}")
+            try:
+                self._gripper = self._create_gripper()
+            except Exception as e:
+                self._gripper = None
+                errors.append(f"gripper: {e}")
             self._hardware_released = False
+            if errors:
+                return {"status": "partial", "errors": errors}
             return {"status": "acquired"}
 
     def _ensure_hardware(self) -> None:
@@ -101,6 +122,25 @@ class ControlService:
                 "hardware released to external program (demo running), "
                 "stop the demo first"
             )
+
+    def _require_motor(self) -> None:
+        if self._motor_pair is None:
+            raise HardwareUnavailableError(
+                "底盘（ESP32-C3）未连接或初始化失败，请检查 UART 后发送 reinitialize 重连"
+            )
+
+    def _require_gripper(self) -> None:
+        if self._gripper is None:
+            raise HardwareUnavailableError(
+                "夹爪未连接或初始化失败，请检查串口连接后重启服务重连"
+            )
+
+    def hardware_status(self) -> dict[str, bool]:
+        """外设可用性，供 /api/system/info 展示。"""
+        return {
+            "motor": self._motor_pair is not None,
+            "gripper": self._gripper is not None,
+        }
 
     def execute_action(self, action: str, speed: int = 50, milliseconds: float = 0) -> dict:
         # speed: 电机百分比 (1~100)，默认 50
@@ -124,6 +164,7 @@ class ControlService:
             duration: 持续时间（秒），0 表示无限
         """
         self._ensure_hardware()
+        self._require_motor()
         self._cancel_pending_stop()
         self._motor_pair.set_speed(left, right)
         get_state_collector().set_target_speed(left, right)
@@ -142,6 +183,7 @@ class ControlService:
         因此这里直接发送 mm / 度，不再做任何换算（否则会被固件二次换算）。
         """
         self._ensure_hardware()
+        self._require_motor()
         import struct
         speed = min(100, max(1, abs(speed)))
         dir_map = {"forward": 0, "backward": 1, "left": 2, "right": 3}
@@ -179,6 +221,7 @@ class ControlService:
     def update_arm_angles(self, driver: str, angles: dict[str, int]) -> dict[str, object]:
         if driver != self._arm_driver:
             raise ValueError(f"driver mismatch: expected {self._arm_driver}, got {driver}")
+        self._require_gripper()
         updater = getattr(self._gripper, "update_angles", None)
         if updater is not None:
             updater(angles)
@@ -188,6 +231,7 @@ class ControlService:
         self._ensure_hardware()
         if driver != self._arm_driver:
             raise ValueError(f"driver mismatch: expected {self._arm_driver}, got {driver}")
+        self._require_gripper()
         previewer = getattr(self._gripper, "preview_angle", None)
         if previewer is None:
             raise ValueError("current gripper does not support angle preview")
@@ -195,8 +239,19 @@ class ControlService:
         return {"status": "success", "driver": driver, "key": key, "angle": angle}
 
     def reinitialize_motor_pair(self) -> dict[str, object]:
-        """重新初始化电机底盘（用于 tt_pid 等需要重置 ESP32 状态的场景）。"""
+        """重新初始化电机底盘（用于 tt_pid 等需要重置 ESP32 状态的场景）。
+
+        若启动时 ESP32 无响应导致底盘不可用，此调用会尝试重新初始化连接。
+        """
         self._ensure_hardware()
+        if self._motor_pair is None:
+            with self._hardware_lock:
+                if self._motor_pair is None:
+                    try:
+                        self._motor_pair = self._create_motor_pair()
+                        return {"status": "success", "reinitialize": "reconnected"}
+                    except Exception as e:
+                        return {"status": "error", "message": f"reconnect failed: {e}"}
         reinit = getattr(self._motor_pair, "reinitialize", None)
         if reinit is not None:
             result = reinit()
@@ -228,19 +283,24 @@ class ControlService:
 
     def _apply_base_action(self, action: str, speed: int) -> bool:
         if action == "up":
+            self._require_motor()
             self._motor_pair.set_speed(speed, speed)
             get_state_collector().set_target_speed(speed, speed)
         elif action == "down":
+            self._require_motor()
             self._motor_pair.set_speed(-speed, -speed)
             get_state_collector().set_target_speed(-speed, -speed)
         elif action == "left":
+            self._require_motor()
             self._motor_pair.set_speed(-speed, speed)
             get_state_collector().set_target_speed(-speed, speed)
         elif action == "right":
+            self._require_motor()
             self._motor_pair.set_speed(speed, -speed)
             get_state_collector().set_target_speed(speed, -speed)
         elif action == "stop":
-            self._motor_pair.brake()
+            if self._motor_pair is not None:
+                self._motor_pair.brake()
             get_state_collector().set_target_speed(0, 0)
         else:
             return False
@@ -249,10 +309,12 @@ class ControlService:
     def _apply_arm_action(self, action: str) -> bool:
         collector = get_state_collector()
         if action == "grab":
+            self._require_gripper()
             collector.set_gripper_target(1)
             collector.set_gripper_status("closed")
             threading.Thread(target=self._do_grab, daemon=True).start()
         elif action == "release":
+            self._require_gripper()
             threading.Thread(target=self._do_release, daemon=True).start()
         else:
             return False
