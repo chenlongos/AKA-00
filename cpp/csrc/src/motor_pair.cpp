@@ -43,13 +43,15 @@ constexpr int64_t kBackoffCapMs = 30000;    // 重连退避上限
 // ─────────────────── AutoReconnectMotorPair ───────────────────
 
 AutoReconnectMotorPair::AutoReconnectMotorPair(std::string port, int baudrate, int ppr,
-                                               const std::string& backend, bool swap_lr, bool invert)
+                                               const std::string& backend, bool swap_lr,
+                                               bool invert_left, bool invert_right)
     : backend_(backend),
       port_(std::move(port)),
       baudrate_(baudrate),
       ppr_(ppr),
       swap_lr_(swap_lr),
-      invert_(invert) {
+      invert_left_(invert_left),
+      invert_right_(invert_right) {
     // active_ 初始就是空的 —— **没有 mock 兜底**（2026-09-18 删除）。
     // 以前这里塞的是 MockMotorPair：配置坏了（config.toml 为空 → backend 取默认 "dev"）
     // 或者串口连不上时，指令全被 mock 吞掉，车不动而界面/接口都不报错。
@@ -95,18 +97,38 @@ void AutoReconnectMotorPair::warn_if_no_chassis(const char* what) {
         CAM_ERROR("[motor] %s 被丢弃：底盘未连接（%s）—— 车不会动", what, port_.c_str());
 }
 
+// ── 接线标定：上层逻辑 (left,right) ↔ 底盘物理通道 ──
+// 正常线序 = 通道1 接左轮、通道2 接右轮、两路 + 都是前进（这是底盘固件 move_distance 那套
+// dir 约定的唯一自洽解，见 move_distance 里的注释）。成员存的是这台车相对正常线序的偏差：
+//   invert_left/right_    那**一个轮子**的电机极性接反 → 按轮子取反（与 swap_lr 无关）
+//   swap_lr_              左右插头插错座 → 取反之后再对调通道
+// 顺序是"先按轮子取反、再对调通道"，所以现场判读两条各自独立：点前进时哪个轮子往后退就填
+// 哪个 invert；左右转反了才填 swap_lr。反过来写（先对调再取反）会让 invert 的含义变成
+// "哪个通道"，必须先判明插头有没有插错才能填对 —— 一台车填错、OTA 又保留 config.toml，
+// 就会把错标定带过整个升级。
+void AutoReconnectMotorPair::to_phys(int& l, int& r) const {
+    if (invert_left_)  l = -l;
+    if (invert_right_) r = -r;
+    if (swap_lr_.load(std::memory_order_relaxed)) { const int t = l; l = r; r = t; }
+}
+
+// 回读必须是下发的**逆序**（先还原对调、再还原按轮子取反）。以前两段写成一模一样是对的：
+// 只有"对调"和"两路同反"两个开关时它们各自是对合且可交换，复合起来是自逆的；一旦允许
+// 单通道取反就不再自逆 —— 抄下发那段会把闭环 PID 的转速反馈算反，速度环越追越偏。
+void AutoReconnectMotorPair::from_phys(int& l, int& r) const {
+    if (swap_lr_.load(std::memory_order_relaxed)) { const int t = l; l = r; r = t; }
+    if (invert_left_)  l = -l;
+    if (invert_right_) r = -r;
+}
+
 void AutoReconnectMotorPair::set_speed(int left, int right) {
     auto p = active();
     if (!p) {
         if (left != 0 || right != 0) warn_if_no_chassis("set_speed");
         return;
     }
-    // 接线标定的组合变换（与回读同一个变换，它是自身的逆——对调/取反都是对合）：
-    //   swap_lr_：把上层 (left,right) 换成 (right,left)；
-    //   invert_ ：两路取反（前进这种对称运动靠它翻，同时也能翻不对称的转向）。
     int l = left, r = right;
-    if (swap_lr_) { const int t = l; l = r; r = t; }
-    if (invert_)  { l = -l; r = -r; }
+    to_phys(l, r);
     p->set_speed(l, r);
 }
 
@@ -114,9 +136,7 @@ void AutoReconnectMotorPair::get_speeds(int& l, int& r) {
     auto p = active();
     if (!p) { l = 0; r = 0; return; }
     p->get_speeds(l, r);
-    // 回读用同一个变换（对合，逆变换 = 自变）：把物理通道换回上层的逻辑左右与正负。
-    if (swap_lr_) { const int t = l; l = r; r = t; }
-    if (invert_)  { l = -l; r = -r; }
+    from_phys(l, r);
 }
 
 void AutoReconnectMotorPair::brake() {
@@ -140,11 +160,20 @@ void AutoReconnectMotorPair::get_encoder(int& c1, int& c2) {
 void AutoReconnectMotorPair::move_distance(uint8_t dir, uint8_t speed, int32_t target) {
     auto p = active();
     if (!p) { warn_if_no_chassis("move_distance"); return; }
-    // dir: 0=forward 1=backward 2=left 3=right（见 control_service）。标定时先按对调翻
-    // 左右，再按取反翻前后+左右；两开关都开时左右互相抵消，只剩前后翻（与 set_speed 一致）。
+    // dir: 0=forward 1=backward 2=left 3=right（见 control_service）。
+    // 固件的 dir 就是四种通道符号组合（172.16.11.14 实测：0=(+,+) 1=(-,-) 2=(-,+) 3=(+,-)，
+    // 和 CMD_SET_SPEEDS 同一套通道号约定、不做镜像补偿），所以标定对 dir 的作用必须等于
+    // 同一套变换作用在符号上，而不是另写一张表 —— 由此自动导出：
+    //   swap_lr=true → {2↔3}；invert=both → {0↔1, 2↔3}；
+    //   invert=left → {0↔2, 1↔3}；invert=right → {0↔3, 1↔2}。
+    if (dir > 3) { p->move_distance(dir, speed, target); return; }  // 未知 dir 原样转发
+    static const int8_t kSign[4][2] = {{1, 1}, {-1, -1}, {-1, 1}, {1, -1}};
+    int a = kSign[dir][0], b = kSign[dir][1];
+    to_phys(a, b);
     uint8_t d = dir;
-    if (swap_lr_) d = (d == 2) ? 3 : (d == 3 ? 2 : d);
-    if (invert_)  d = (d == 0) ? 1 : (d == 1 ? 0 : (d == 2 ? 3 : (d == 3 ? 2 : d)));
+    for (uint8_t i = 0; i < 4; i++) {
+        if (kSign[i][0] == a && kSign[i][1] == b) { d = i; break; }
+    }
     p->move_distance(d, speed, target);
 }
 
@@ -348,10 +377,12 @@ void AutoReconnectMotorPair::worker_loop() {
 
 std::unique_ptr<MotorPair> create_motor_pair(const std::string& port,
                                              const std::string& backend,
-                                             int baudrate, int ppr, bool swap_lr, bool invert) {
+                                             int baudrate, int ppr, bool swap_lr,
+                                             bool invert_left, bool invert_right) {
     // mock 已删除：只认 tt_pid。其它值直接交给代理去报错（"不假装能动"），
     // 而不是像以前那样静默换成一个吞指令的 mock。
-    return std::make_unique<AutoReconnectMotorPair>(port, baudrate, ppr, backend, swap_lr, invert);
+    return std::make_unique<AutoReconnectMotorPair>(port, baudrate, ppr, backend,
+                                                    swap_lr, invert_left, invert_right);
 }
 
 }  // namespace csrc

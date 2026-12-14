@@ -16,7 +16,8 @@
 | 精确控制左右轮（差速、自己算闭环） | `GET /api/motor/direct?left=&right=&duration=` |
 | 显示速度 / 连接状态 / 夹爪 | `GET /api/motor/status`（轮询）或 WS 推送 |
 | 界面上的"默认速度" | `GET/POST /api/config/speed`（后端只存不读，见 §4） |
-| 左右转方向反了（接线差异） | `GET/POST /api/config/motor`（标定，立即生效，见 §4.1） |
+| 左右转方向反了（接线标定） | `GET/POST /api/config/motor`（标定，立即生效，见 §4.1） |
+| 只有一个轮子往后退（单路极性） | `config.toml` 的 `[motor] invert`（改完重启进程，见[底盘接线极性与标定](./chassis-polarity-calibration.md)） |
 
 ---
 
@@ -145,6 +146,8 @@ POST /api/config/motor  body: {"swap_lr":true}
 断电重启与 OTA 升级后都保持（`motor_config.json` 在 OTA 保留名单里）。
 
 > 首选还是断电把底盘电机插头/线序归位（硬件标定，全车队一致）；这个开关是"不方便开壳"时的兜底。
+> 只有**一个轮子往后退**时这个开关和 `invert` 都各自治不了它，那是标定空间缺一格 ——
+> 底盘符号约定与完整判读表见 [底盘接线极性与标定](./chassis-polarity-calibration.md)。
 
 ---
 

@@ -173,7 +173,12 @@ Config Config::load() {
         std::string sv = toml.get("motor", "swap_lr", "");
         if (!sv.empty()) cfg.motor.swap_lr = (sv == "true" || sv == "1" || sv == "yes");
         std::string iv = toml.get("motor", "invert", "");
-        if (!iv.empty()) cfg.motor.invert = (iv == "true" || iv == "1" || iv == "yes");
+        // none|left|right|both；旧值 true/1/yes 仍是"两路同反"，false/none 是"都不反"
+        if (!iv.empty()) {
+            const bool both = (iv == "both" || iv == "true" || iv == "1" || iv == "yes");
+            cfg.motor.invert_left = both || iv == "left";
+            cfg.motor.invert_right = both || iv == "right";
+        }
     }
 
     cfg.arm.backend = toml.get("arm", "backend", cfg.arm.backend);

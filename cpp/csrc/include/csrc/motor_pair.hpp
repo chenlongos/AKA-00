@@ -68,7 +68,8 @@ struct MotorLinkStatus {
 class AutoReconnectMotorPair : public MotorPair {
 public:
     AutoReconnectMotorPair(std::string port, int baudrate, int ppr,
-                           const std::string& backend, bool swap_lr = false, bool invert = false);
+                           const std::string& backend, bool swap_lr = false,
+                           bool invert_left = false, bool invert_right = false);
     ~AutoReconnectMotorPair() override;
 
     // ── MotorPair ──
@@ -116,11 +117,20 @@ private:
     const std::string port_;
     int baudrate_;
     int ppr_;
-    // 左右通道对调 / 两路取反（见 Config.MotorConfig.swap_lr / invert）：下发/回读/闭环
-    // 转向都在代理层统一下变换，使上层的 left/right 与物理左右轮一致；两个开关可叠加。
-    // swap_lr_ 可在运行时改（网页标定就地翻转，不必重启）；invert_ 只在启动时读配置。
+    // 接线标定（见 Config.MotorConfig.swap_lr / invert_left / invert_right）：正常线序 =
+    // 通道1=左轮、通道2=右轮、两路 + 都是前进，这里存的是"这台车偏离正常线序多少"，
+    // 下发/回读/闭环转向在代理层统一换算，使上层的 left/right 与物理左右轮一致。
+    // swap_lr_ 可在运行时改（网页标定就地翻转，不必重启）；两路极性只在启动时读配置。
     std::atomic<bool> swap_lr_;
-    const bool invert_;
+    const bool invert_left_;
+    const bool invert_right_;
+
+    // 上层逻辑 (left,right) ↔ 底盘物理通道。**不能共用同一段**：旧的两个开关（对调 /
+    // 两路同反）各自都是对合、复合后仍是自逆，所以以前下发和回读写成一样是对的；
+    // 一旦允许单通道取反就不是自逆了，回读必须按逆序还原，否则闭环 PID 的转速反馈
+    // 会被算反（越追越偏）。
+    void to_phys(int& l, int& r) const;
+    void from_phys(int& l, int& r) const;
 
     // 驱动切换保护（命令线程与 worker 并发访问 active_）
     mutable std::mutex mu_;
@@ -148,6 +158,7 @@ private:
 std::unique_ptr<MotorPair> create_motor_pair(const std::string& port,
                                              const std::string& backend,
                                              int baudrate = 115200, int ppr = 4680,
-                                             bool swap_lr = false, bool invert = false);
+                                             bool swap_lr = false,
+                                             bool invert_left = false, bool invert_right = false);
 
 }  // namespace csrc

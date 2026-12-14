@@ -19,7 +19,8 @@ bool init_services(AppContext& ctx) {
     // 底盘（先建：tt_pid 为自动重连代理，构造不阻塞、失败自动后台重试）
     ctx.motor_pair = csrc::create_motor_pair(ctx.config.motor.port, ctx.config.motor.backend,
                                              ctx.config.motor.baudrate, ctx.config.motor.ppr,
-                                             ctx.config.motor.swap_lr, ctx.config.motor.invert);
+                                             ctx.config.motor.swap_lr,
+                                             ctx.config.motor.invert_left, ctx.config.motor.invert_right);
     ctx.motor_link = dynamic_cast<csrc::AutoReconnectMotorPair*>(ctx.motor_pair.get());
     // 网页标定（motor_config.json）优先于 config.toml：存在就按网页上的开关走，
     // 否则沿用 config.toml [motor] swap_lr（现场手改/老固件带过来的值）。
