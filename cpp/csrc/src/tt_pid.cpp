@@ -2,6 +2,7 @@
 
 #include "csrc/tt_pid.hpp"
 
+#include <chrono>
 #include <cstring>
 #include <thread>
 
@@ -130,12 +131,39 @@ int TtPidChassis::send_cmd(uint8_t cmd, const uint8_t* payload, size_t len,
     frame[4 + len] = chk;
     if (!ser_.write(frame, 4 + len + 1)) return -1;
 
-    uint8_t rsp = 0;
-    size_t got = 0;
-    if (rsp_payload && rsp_len) got = *rsp_len;
-    if (!recv_frame(&rsp, rsp_payload, &got, timeout)) return -1;
-    if (rsp_len) *rsp_len = got;
-    return rsp;
+    // 不再"收到任意 ACK 就当成功"：Starry 上 tcflush(TCIFLUSH) 不会丢弃已排队
+    // 输入，缓冲里可能残留其它命令的应答帧，取第一帧会把上一条命令的结果当成本
+    // 条的。这里在超时窗口内连续取帧，只接受真正属于本条命令的应答：
+    //   - RSP_ACK / RSP_NACK 且 payload[0] == cmd（固件 sendAck/sendNack 回显命令号）
+    //   - cmd 本身（GET_ENCODER 这类查询命令用命令号作为应答字）
+    // 其余帧（旧命令的 ACK/STATUS）直接丢弃并继续读。
+    size_t cap = (rsp_payload && rsp_len) ? *rsp_len : 0;
+    const auto deadline = std::chrono::steady_clock::now() +
+                          std::chrono::duration_cast<std::chrono::steady_clock::duration>(
+                              std::chrono::duration<double>(timeout > 0 ? timeout : 0.2));
+    size_t skipped = 0;
+    for (;;) {
+        uint8_t payload_buf[256];
+        size_t plen = sizeof payload_buf;
+        uint8_t rsp = 0;
+        if (!recv_frame(&rsp, payload_buf, &plen, timeout)) break;
+        bool matched = (rsp == cmd) || ((rsp == RSP_ACK || rsp == RSP_NACK) && plen >= 1 &&
+                                        payload_buf[0] == cmd);
+        if (!matched) {
+            skipped++;
+            if (std::chrono::steady_clock::now() >= deadline) break;
+            continue;
+        }
+        if (rsp_payload && rsp_len) {
+            size_t n = plen < cap ? plen : cap;
+            std::memcpy(rsp_payload, payload_buf, n);
+            *rsp_len = plen;
+        }
+        return rsp;
+    }
+    CAM_DEBUG("[tt_pid] cmd 0x%02X: no matching response (skipped %zu stale frame(s))", cmd,
+              skipped);
+    return -1;
 }
 
 void TtPidChassis::set_speed(int left, int right) {
@@ -170,27 +198,44 @@ void TtPidChassis::get_speeds(int& left_rpm, int& right_rpm) {
     std::lock_guard<std::mutex> lk(io_mu_);
     // ESP32 固件 GET_STATUS(0x21) 响应:
     //   [state, m1_hi, m1_lo, m2_hi, m2_lo, distActive, distResult]
-    ser_.clear_input();
+    // 不依赖 tcflush(TCIFLUSH)：Starry 上它不会丢弃已排队输入，缓冲里可能还有
+    // 上一条命令的 ACK 或历史 STATUS。这里在超时窗口内连续取帧，直到拿到本次
+    // 请求的 STATUS 应答（固件对 GET_STATUS 只回 STATUS，0x80 一定是别的命令的 ACK）。
     uint8_t chk = CMD_GET_STATUS ^ 0;
     uint8_t frame[5] = {FRAME_H1, FRAME_H2, CMD_GET_STATUS, 0, chk};
     if (!ser_.write(frame, sizeof frame)) return;
 
-    uint8_t payload[7];
-    size_t plen = sizeof payload;
-    uint8_t rsp = 0;
-    if (!recv_frame(&rsp, payload, &plen, 0.1) || rsp != RSP_STATUS || plen < 5) {
-        CAM_DEBUG("[tt_pid] GET_STATUS failed (rsp=0x%02X len=%zu)", rsp, plen);
+    const auto deadline = std::chrono::steady_clock::now() +
+                          std::chrono::duration_cast<std::chrono::steady_clock::duration>(
+                              std::chrono::duration<double>(0.1));
+    size_t skipped = 0;
+    uint8_t last_rsp = 0;
+    size_t last_len = 0;
+    for (;;) {
+        uint8_t payload[7];
+        size_t plen = sizeof payload;
+        uint8_t rsp = 0;
+        if (!recv_frame(&rsp, payload, &plen, 0.1)) break;
+        last_rsp = rsp;
+        last_len = plen;
+        if (rsp != RSP_STATUS || plen < 5) {
+            skipped++;
+            if (std::chrono::steady_clock::now() >= deadline) break;
+            continue;
+        }
+        left_rpm = (int)(int16_t)(((uint16_t)payload[1] << 8) | payload[2]);
+        right_rpm = (int)(int16_t)(((uint16_t)payload[3] << 8) | payload[4]);
+
+        // 闭环状态缓存（新固件 7B 回包；旧固件 5B 时保持 0=未知）
+        if (plen >= 7) {
+            int active = payload[5] != 0;
+            int result = payload[6];  // 0 无/运行中, 1 done, 2 aborted
+            move_state_ = active ? 1 : (result == 1 ? 2 : (result == 2 ? 3 : 0));
+        }
         return;
     }
-    left_rpm = (int)(int16_t)(((uint16_t)payload[1] << 8) | payload[2]);
-    right_rpm = (int)(int16_t)(((uint16_t)payload[3] << 8) | payload[4]);
-
-    // 闭环状态缓存（新固件 7B 回包；旧固件 5B 时保持 0=未知）
-    if (plen >= 7) {
-        int active = payload[5] != 0;
-        int result = payload[6];  // 0 无/运行中, 1 done, 2 aborted
-        move_state_ = active ? 1 : (result == 1 ? 2 : (result == 2 ? 3 : 0));
-    }
+    CAM_DEBUG("[tt_pid] GET_STATUS failed (rsp=0x%02X len=%zu, skipped %zu stale frame(s))",
+              last_rsp, last_len, skipped);
 }
 
 void TtPidChassis::get_encoder(int& c1, int& c2) {
