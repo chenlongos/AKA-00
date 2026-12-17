@@ -1,5 +1,6 @@
 import {useEffect, useRef} from "react";
 import {useViewportScale} from "../../hooks/useViewportScale";
+import {useMjpegImgRef} from "../../hooks/useMjpegImgRef";
 import type { ItemResult, ItemStatus } from "../core.ts";
 
 const GROUP_LABELS: Record<string, string> = {
@@ -42,6 +43,8 @@ interface ItemListProps {
 
 const ItemList = ({items, cameraSrc, onCameraLoad, onCameraError, onRetest, retestingId}: ItemListProps) => {
   const {scalePx} = useViewportScale();
+  // 摄像头画面 <img> 卸载（cameraSrc 清空或整页切走）时强制断掉 MJPEG 长连接
+  const camImgRef = useMjpegImgRef();
   const itemRefs = useRef<Record<string, HTMLDivElement | null>>({});
   const activeId = items.find(item => item.status === "running" || item.status === "confirm")?.id ?? null;
 
@@ -192,6 +195,7 @@ const ItemList = ({items, cameraSrc, onCameraLoad, onCameraError, onRetest, rete
                     border: "1px solid rgba(0,0,0,0.10)",
                   }}>
                     <img
+                      ref={camImgRef}
                       src={cameraSrc}
                       alt="摄像头画面"
                       onLoad={onCameraLoad}

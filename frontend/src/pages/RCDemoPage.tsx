@@ -8,12 +8,12 @@ import Page from "../components/Page";
 import {S} from "../styles";
 import {useViewportScale} from "../hooks/useViewportScale";
 import {usePageVisible} from "../hooks/usePageVisible";
+import {BLANK_PX, useMjpegImgRef} from "../hooks/useMjpegImgRef";
 
 // 页面隐藏时把 MJPEG <img> 的 src 换成 1x1 透明图来断流。
 // 实测（无头 Chrome + CDP）：仅把 <img> 从 DOM 卸载**不会**取消 MJPEG 请求
 // （浏览器把图像资源留在内存里继续下载）；改 src 才会触发 ERR_ABORTED，
 // 车机的推流线程随之 write 失败退出、display.set_streaming(false) 恢复屏显。
-const BLANK_PX = "data:image/gif;base64,R0lGODlhAQABAAAAACw=";
 
 // 每路固定 30fps（原来的「高清/均衡/省流」限帧按钮已换成全局清晰度下拉）
 const STREAM_FPS = 30;
@@ -22,6 +22,8 @@ const RCDemoPage = () => {
     const {scalePx, scale} = useViewportScale();
     // 标签页不可见时把 MJPEG <img> 换成空白图：断开长连接，车机立即停止推流。
     const pageVisible = usePageVisible();
+    // 切页/关摄像头卸载 <img> 时同样强制断流（见 useMjpegImgRef 注释）
+    const streamImgRef = useMjpegImgRef();
     const [leftSpeed, setLeftSpeed] = useState(0);
     const [rightSpeed, setRightSpeed] = useState(0);
     const [throttle, setThrottle] = useState(0);
@@ -286,7 +288,8 @@ const RCDemoPage = () => {
                 <div style={{position: "absolute", inset: 0}}>
                     {cameraOn ? (
                         // 隐藏时 src 换成空白图：浏览器取消长连接，车机停止推流（回来时自动重连）
-                        <img src={pageVisible ? `/api/camera/stream?fps=${STREAM_FPS}&t=${streamKey}` : BLANK_PX}
+                        <img ref={streamImgRef}
+                             src={pageVisible ? `/api/camera/stream?fps=${STREAM_FPS}&t=${streamKey}` : BLANK_PX}
                              onLoad={() => { if (pageVisible) setFrameReady(true); }}
                              style={{width: "100%", height: "100%", objectFit: "cover", background: "#000", display: "block"}} alt="" />
                     ) : (
@@ -409,7 +412,8 @@ const RCDemoPage = () => {
                 <div style={{borderRadius: "var(--radius-md)", overflow: "hidden", border: "2px solid var(--color-border)", flexShrink: 0, position: "relative"}}>
                     {cameraOn ? (
                         // 隐藏时 src 换成空白图：浏览器取消长连接，车机停止推流（回来时自动重连）
-                        <img src={pageVisible ? `/api/camera/stream?fps=${STREAM_FPS}&t=${streamKey}` : BLANK_PX}
+                        <img ref={streamImgRef}
+                             src={pageVisible ? `/api/camera/stream?fps=${STREAM_FPS}&t=${streamKey}` : BLANK_PX}
                              onLoad={() => { if (pageVisible) setFrameReady(true); }}
                              style={{width: pVideoW, height: pVideoH, objectFit: "cover", background: "#000", display: "block"}} alt="" />
                     ) : (
